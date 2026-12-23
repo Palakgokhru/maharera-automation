@@ -91,11 +91,14 @@ class SearchRequestSummary(BaseModel):
     agent_name: Optional[str] = None
     state: Optional[str] = None
     district: Optional[str] = None
+    location: Optional[str] = None
     pincode: Optional[str] = None
     project_type: Optional[str] = None
+    project_status: Optional[str] = None
     completion_date: Optional[str] = None
     max_pages: int
     fetch_details: bool
+    download_documents: bool = False
     query_params: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
 
@@ -111,6 +114,8 @@ class JobSummaryResponse(BaseModel):
     records_extracted: int
     documents_downloaded: int
     error_message: Optional[str] = None
+    retry_count: int = 0
+    duration_seconds: Optional[float] = None
     verification_reason: Optional[str] = None
     verification_target_url: Optional[str] = None
     verification_screenshot_path: Optional[str] = None
@@ -197,6 +202,18 @@ class ProjectApprovalResponse(BaseModel):
     remarks: Optional[str] = None
 
 
+class DocumentDownloadHistoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    document_id: str
+    status: DownloadStatus
+    http_status_code: Optional[int] = None
+    file_size_bytes: Optional[int] = None
+    error_message: Optional[str] = None
+    attempted_at: datetime
+
+
 class ProjectDocumentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -239,27 +256,12 @@ class ProjectSummaryResponse(BaseModel):
     certificate_url: Optional[str] = None
     extension_certificate_url: Optional[str] = None
     details_extracted: bool
+    last_extracted_at: Optional[datetime] = None
     updated_at: datetime
 
 
-class ProjectDetailResponse(ProjectSummaryResponse):
-    address: Optional[str] = None
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
-    maps_url: Optional[str] = None
-    route_url: Optional[str] = None
-    portal_detail_id: Optional[str] = None
-    original_application_url: Optional[str] = None
-    complaints_summary: Optional[str] = None
-    litigation_info: Optional[str] = None
-    promoter: Optional[PromoterSummary] = None
-    architects: list[ArchitectResponse] = Field(default_factory=list)
-    engineers: list[EngineerResponse] = Field(default_factory=list)
-    building_configurations: list[BuildingConfigurationResponse] = Field(default_factory=list)
-    approvals: list[ProjectApprovalResponse] = Field(default_factory=list)
-    documents: list[ProjectDocumentResponse] = Field(default_factory=list)
-    raw_card_data: Optional[dict[str, Any]] = None
-    raw_detail_data: Optional[dict[str, Any]] = None
+class PromoterDetailResponse(PromoterSummary):
+    projects: list[ProjectSummaryResponse] = Field(default_factory=list)
 
 
 class AgentResponse(BaseModel):
@@ -277,7 +279,30 @@ class AgentResponse(BaseModel):
     detail_url: Optional[str] = None
     application_url: Optional[str] = None
     certificate_url: Optional[str] = None
+    last_extracted_at: Optional[datetime] = None
     updated_at: datetime
+
+
+class ProjectDetailResponse(ProjectSummaryResponse):
+    address: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    maps_url: Optional[str] = None
+    route_url: Optional[str] = None
+    portal_detail_id: Optional[str] = None
+    original_application_url: Optional[str] = None
+    complaints_summary: Optional[str] = None
+    litigation_info: Optional[str] = None
+    qpr_summary: Optional[list[dict[str, Any]]] = None
+    promoter: Optional[PromoterSummary] = None
+    agents: list[AgentResponse] = Field(default_factory=list)
+    architects: list[ArchitectResponse] = Field(default_factory=list)
+    engineers: list[EngineerResponse] = Field(default_factory=list)
+    building_configurations: list[BuildingConfigurationResponse] = Field(default_factory=list)
+    approvals: list[ProjectApprovalResponse] = Field(default_factory=list)
+    documents: list[ProjectDocumentResponse] = Field(default_factory=list)
+    raw_card_data: Optional[dict[str, Any]] = None
+    raw_detail_data: Optional[dict[str, Any]] = None
 
 
 class PaginatedResponse(BaseModel):
@@ -291,7 +316,9 @@ class DashboardOverviewResponse(BaseModel):
     total_searches: int
     completed_searches: int
     pending_searches: int
+    processing_searches: int = 0
     failed_searches: int
+    cancelled_searches: int = 0
     waiting_verification_searches: int
     total_projects: int
     total_promoters: int
@@ -306,3 +333,4 @@ class HealthResponse(BaseModel):
     database_error: Optional[str] = None
     playwright_available: bool
     environment: str
+    max_result_pages: int = 3

@@ -100,16 +100,36 @@ export default function ProjectDetailPage() {
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-base font-semibold text-slate-900">Registration & Location</h2>
           <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-            <div><dt className="text-xs text-slate-500">Project Type</dt><dd className="font-medium text-slate-800">{project.project_type || "—"}</dd></div>
-            <div><dt className="text-xs text-slate-500">Last Modified</dt><dd className="font-medium text-slate-800">{project.last_modified_on_portal || "—"}</dd></div>
-            <div><dt className="text-xs text-slate-500">Registration Date</dt><dd className="font-medium text-slate-800">{project.registration_date || "—"}</dd></div>
-            <div><dt className="text-xs text-slate-500">Proposed Completion</dt><dd className="font-medium text-slate-800">{project.proposed_completion_date || "—"}</dd></div>
-            <div><dt className="text-xs text-slate-500">Revised Completion</dt><dd className="font-medium text-slate-800">{project.revised_completion_date || "—"}</dd></div>
-            <div><dt className="text-xs text-slate-500">State / District</dt><dd className="font-medium text-slate-800">{[project.district, project.state].filter(Boolean).join(", ") || "—"}</dd></div>
-            <div><dt className="text-xs text-slate-500">Taluka / Location</dt><dd className="font-medium text-slate-800">{project.location_text || project.taluka || "—"}</dd></div>
-            <div><dt className="text-xs text-slate-500">Pincode</dt><dd className="font-medium text-slate-800">{project.pincode || "—"}</dd></div>
-            <div className="col-span-2"><dt className="text-xs text-slate-500">Address</dt><dd className="font-medium text-slate-800">{project.address || "—"}</dd></div>
+            <div><dt className="text-xs text-slate-500">Project Type</dt><dd className="font-medium text-slate-800">{project.project_type || "Not Available"}</dd></div>
+            <div><dt className="text-xs text-slate-500">Last Modified (Portal)</dt><dd className="font-medium text-slate-800">{project.last_modified_on_portal || "Not Available"}</dd></div>
+            <div><dt className="text-xs text-slate-500">Registration Date</dt><dd className="font-medium text-slate-800">{project.registration_date || "Not Available"}</dd></div>
+            <div><dt className="text-xs text-slate-500">Proposed Completion</dt><dd className="font-medium text-slate-800">{project.proposed_completion_date || "Not Available"}</dd></div>
+            <div><dt className="text-xs text-slate-500">Revised / Validity Date</dt><dd className="font-medium text-slate-800">{project.revised_completion_date || "Not Available"}</dd></div>
+            <div><dt className="text-xs text-slate-500">State / District</dt><dd className="font-medium text-slate-800">{[project.district, project.state].filter(Boolean).join(", ") || "Not Available"}</dd></div>
+            <div><dt className="text-xs text-slate-500">Taluka / Location</dt><dd className="font-medium text-slate-800">{project.location_text || project.taluka || "Not Available"}</dd></div>
+            <div><dt className="text-xs text-slate-500">Pincode</dt><dd className="font-medium text-slate-800">{project.pincode || "Not Available"}</dd></div>
+            <div className="col-span-2"><dt className="text-xs text-slate-500">Address</dt><dd className="font-medium text-slate-800">{project.address || "Not Available"}</dd></div>
+            <div className="col-span-2"><dt className="text-xs text-slate-500">Last Extracted</dt><dd className="text-xs font-medium text-slate-600">{formatDateTime(project.last_extracted_at || project.updated_at)}</dd></div>
           </dl>
+          {(project.certificate_url || project.extension_certificate_url || project.original_application_url) && (
+            <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 text-xs">
+              {project.certificate_url && (
+                <a href={project.certificate_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100">
+                  Registration Certificate <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+              {project.extension_certificate_url && (
+                <a href={project.extension_certificate_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100">
+                  Extension Certificate <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+              {project.original_application_url && (
+                <a href={project.original_application_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100">
+                  Original Application <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+          )}
           {(project.maps_url || project.route_url) && (
             <div className="mt-4 flex flex-wrap gap-3 border-t border-slate-100 pt-3 text-xs">
               {project.maps_url && (
@@ -137,10 +157,10 @@ export default function ProjectDetailPage() {
             <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
               <div className="col-span-2"><dt className="text-xs text-slate-500">Promoter Name</dt><dd className="font-medium text-slate-900">{project.promoter.name}</dd></div>
               <div><dt className="text-xs text-slate-500">Stored Projects</dt><dd className="font-medium text-slate-800">{project.promoter.project_count}</dd></div>
-              <div><dt className="text-xs text-slate-500">Email</dt><dd className="font-medium text-slate-800">{project.promoter.email || "—"}</dd></div>
-              <div><dt className="text-xs text-slate-500">Phone</dt><dd className="font-medium text-slate-800">{project.promoter.phone || "—"}</dd></div>
-              <div><dt className="text-xs text-slate-500">Website</dt><dd className="font-medium text-slate-800">{project.promoter.website || "—"}</dd></div>
-              <div className="col-span-2"><dt className="text-xs text-slate-500">Address</dt><dd className="font-medium text-slate-800">{project.promoter.address || "—"}</dd></div>
+              <div><dt className="text-xs text-slate-500">Email</dt><dd className="font-medium text-slate-800">{project.promoter.email || "Not Available"}</dd></div>
+              <div><dt className="text-xs text-slate-500">Phone</dt><dd className="font-medium text-slate-800">{project.promoter.phone || "Not Available"}</dd></div>
+              <div><dt className="text-xs text-slate-500">Website</dt><dd className="font-medium text-slate-800">{project.promoter.website || "Not Available"}</dd></div>
+              <div className="col-span-2"><dt className="text-xs text-slate-500">Address</dt><dd className="font-medium text-slate-800">{project.promoter.address || "Not Available"}</dd></div>
             </dl>
           )}
         </section>
@@ -273,12 +293,68 @@ export default function ProjectDetailPage() {
         </section>
       </div>
 
-      {(project.complaints_summary || project.litigation_info) && (
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h2 className="text-base font-semibold text-slate-900">
+          Associated Real Estate Agents ({project.agents?.length || 0})
+        </h2>
+        {!project.agents || project.agents.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-500">Not Available (no agent details extracted for this project yet).</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-slate-100 text-sm">
+            {project.agents.map((ag) => (
+              <li key={ag.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div>
+                  <div className="font-medium text-slate-900">{ag.name}</div>
+                  <div className="font-mono text-xs text-slate-500">{ag.registration_number}</div>
+                </div>
+                <span className="text-xs text-slate-500">{ag.status || "Not Available"}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h2 className="text-base font-semibold text-slate-900">
+          Quarterly Progress Reports (QPR) ({project.qpr_summary?.length || 0})
+        </h2>
+        {!project.qpr_summary || project.qpr_summary.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-500">Not Available (accessible only after manual verification on the detail page).</p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-xs">
+              <thead className="bg-slate-50 text-left font-semibold uppercase text-slate-500">
+                <tr>
+                  {Object.keys(project.qpr_summary[0]).map((col) => (
+                    <th key={col} className="px-3 py-2">{col}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {project.qpr_summary.map((row, i) => (
+                  <tr key={i}>
+                    {Object.values(row).map((val, j) => (
+                      <td key={j} className="px-3 py-2 text-slate-700">{val || "Not Available"}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {(project.complaints_summary || project.litigation_info) ? (
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-base font-semibold text-slate-900">Complaints & Litigation</h2>
           <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">
             {project.litigation_info || project.complaints_summary}
           </p>
+        </section>
+      ) : (
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="text-base font-semibold text-slate-900">Complaints & Litigation</h2>
+          <p className="mt-2 text-sm text-slate-500">Not Available</p>
         </section>
       )}
     </div>

@@ -120,11 +120,14 @@ class MahaRERAAutomationAgent:
     ) -> None:
         url = f"{self.base_url}/projects-search-result"
         await log("navigation", f"Opening MahaRERA projects search: {url}")
-        await page.goto(url, wait_until="domcontentloaded")
-        await page.locator('input[name="project_name"]').wait_for(state="visible")
+        await self._goto_with_retry(page, url, 'input[name="project_name"]', log)
 
-        project_type = (params.get("project_type") or "Registered Projects").strip()
-        if "revoked" in project_type.lower():
+        project_type = (
+            params.get("project_type")
+            or ("Revoked Projects" if "revoked" in (params.get("project_status") or "").lower() else "Registered Projects")
+        ).strip()
+        if "revoked" in project_type.lower() or "revoked" in (params.get("project_status") or "").lower():
+            project_type = "Revoked Projects"
             revoked_radio = page.get_by_label("Revoked Projects", exact=False)
             if await revoked_radio.count() > 0:
                 await revoked_radio.first.check()
@@ -173,8 +176,7 @@ class MahaRERAAutomationAgent:
     ) -> None:
         url = f"{self.base_url}/promoters-search-result"
         await log("navigation", f"Opening MahaRERA promoters search: {url}")
-        await page.goto(url, wait_until="domcontentloaded")
-        await page.locator('input[name="promoters_name"]').wait_for(state="visible")
+        await self._goto_with_retry(page, url, 'input[name="promoters_name"]', log)
 
         query_term = params.get("promoter_name") or params.get("registration_number")
         if query_term:
@@ -212,8 +214,7 @@ class MahaRERAAutomationAgent:
     ) -> None:
         url = f"{self.base_url}/agents-search-result"
         await log("navigation", f"Opening MahaRERA agents search: {url}")
-        await page.goto(url, wait_until="domcontentloaded")
-        await page.locator('input[name="agent_name"]').wait_for(state="visible")
+        await self._goto_with_retry(page, url, 'input[name="agent_name"]', log)
 
         query_term = params.get("agent_registration_number") or params.get("agent_name")
         if query_term:
@@ -235,11 +236,23 @@ class MahaRERAAutomationAgent:
 
         seen_regs: set[str] = set()
         for page_num in range(1, max_pages + 1):
-            await page.locator("table tbody tr").first.wait_for(state="attached", timeout=30000)
             body_text = await page.locator("body").inner_text()
             if result.total_results_reported is None:
                 result.total_results_reported = extract_total_results(body_text)
             curr_page, total_pages = extract_page_info(body_text)
+
+            rows_locator = page.locator("table tbody tr")
+            if await rows_locator.count() == 0:
+                if "no record" in body_text.lower() or "0 result" in body_text.lower() or result.total_results_reported == 0:
+                    await log("extract", "No matching agent records found on portal")
+                    result.pages_scraped += 1
+                    break
+                try:
+                    await rows_locator.first.wait_for(state="attached", timeout=15000)
+                except Exception:
+                    await log("extract", "Agent result table did not contain rows", "WARNING")
+                    result.pages_scraped += 1
+                    break
 
             raw_rows: list[dict[str, Any]] = await page.evaluate(
                 """() => {
@@ -360,6 +373,32 @@ class MahaRERAAutomationAgent:
                 }
                 return Array.from(byReg.values()).map(({ text, links }) => ({ text, links }));
             }"""
+        )
+
+    async def _goto_with_retry(
+        self,
+        page: Page,
+        url: str,
+        ready_selector: str,
+        log: LogCallback,
+        attempts: int = 2,
+    ) -> None:
+        last_exc: Exception | None = None
+        for attempt in range(1, attempts + 1):
+            try:
+                await page.goto(url, wait_until="domcontentloaded")
+                await page.locator(ready_selector).wait_for(state="visible")
+                return
+            except Exception as exc:
+                last_exc = exc
+                if attempt < attempts:
+                    await log(
+                        "navigation",
+                        f"Attempt {attempt} timed out loading {url}; retrying ({exc})",
+                        "WARNING",
+                    )
+        raise RuntimeError(
+            f"Portal page did not load expected form ({ready_selector}) at {url}: {last_exc}"
         )
 
     async def _select_option_if_available(self, page: Page, selector: str, target_value: str) -> None:

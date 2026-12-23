@@ -45,11 +45,12 @@ export default function OverviewPage() {
   const metrics = data
     ? [
         { label: "Total Searches", value: data.total_searches, icon: Search, tone: "text-slate-700 bg-slate-100" },
-        { label: "Completed Searches", value: data.completed_searches, icon: CheckCircle2, tone: "text-emerald-700 bg-emerald-50" },
-        { label: "Pending / Running", value: data.pending_searches, icon: Clock, tone: "text-sky-700 bg-sky-50" },
-        { label: "Failed Searches", value: data.failed_searches, icon: AlertCircle, tone: "text-rose-700 bg-rose-50" },
+        { label: "Completed Jobs", value: data.completed_searches, icon: CheckCircle2, tone: "text-emerald-700 bg-emerald-50" },
+        { label: "Pending Jobs", value: data.pending_searches, icon: Clock, tone: "text-slate-600 bg-slate-100" },
+        { label: "Processing Jobs", value: data.processing_searches ?? 0, icon: RefreshCw, tone: "text-sky-700 bg-sky-50" },
+        { label: "Failed Jobs", value: data.failed_searches, icon: AlertCircle, tone: "text-rose-700 bg-rose-50" },
         { label: "Awaiting Verification", value: data.waiting_verification_searches, icon: ShieldAlert, tone: "text-amber-700 bg-amber-50" },
-        { label: "Projects Fetched", value: data.total_projects, icon: Building2, tone: "text-brand-700 bg-brand-50" },
+        { label: "Projects Collected", value: data.total_projects, icon: Building2, tone: "text-brand-700 bg-brand-50" },
         { label: "Promoters Stored", value: data.total_promoters, icon: Users, tone: "text-indigo-700 bg-indigo-50" },
         { label: "Agents Stored", value: data.total_agents, icon: UserCheck, tone: "text-teal-700 bg-teal-50" },
         { label: "Documents Downloaded", value: data.total_documents_downloaded, icon: FileText, tone: "text-emerald-700 bg-emerald-50" },

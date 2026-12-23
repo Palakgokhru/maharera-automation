@@ -15,6 +15,7 @@ from app.database.session import check_database_connection, get_db
 from app.models import (
     Agent,
     AutomationJob,
+    DocumentDownloadHistory,
     DownloadStatus,
     JobStatus,
     Project,
@@ -25,6 +26,7 @@ from app.models import (
 from app.schemas.api import (
     AgentResponse,
     DashboardOverviewResponse,
+    DocumentDownloadHistoryResponse,
     HealthResponse,
     JobDetailResponse,
     JobSummaryResponse,
@@ -32,13 +34,14 @@ from app.schemas.api import (
     ProjectDetailResponse,
     ProjectDocumentResponse,
     ProjectSummaryResponse,
+    PromoterDetailResponse,
     PromoterSummary,
     SearchJobCreatedResponse,
     SearchRequestCreate,
     VerifyJobRequest,
 )
-from app.services.job_runner import schedule_automation_job
-from app.services.persistence import add_job_log
+from app.services.job_runner import cancel_running_job, schedule_automation_job
+from app.services.persistence import add_job_log, set_job_status
 
 router = APIRouter(prefix="/api")
 
@@ -65,6 +68,7 @@ def _serialize_project_summary(project: Project) -> ProjectSummaryResponse:
         certificate_url=project.certificate_url,
         extension_certificate_url=project.extension_certificate_url,
         details_extracted=project.details_extracted,
+        last_extracted_at=project.last_extracted_at,
         updated_at=project.updated_at,
     )
 
@@ -79,6 +83,7 @@ def health_check() -> HealthResponse:
         database_error=db_err,
         playwright_available=is_playwright_installed(),
         environment=settings.app_env,
+        max_result_pages=settings.max_result_pages,
     )
 
 
@@ -90,15 +95,19 @@ def dashboard_overview(db: Session = Depends(get_db)) -> DashboardOverviewRespon
         or 0
     )
     pending = (
-        db.scalar(
-            select(func.count(AutomationJob.id)).where(
-                AutomationJob.status.in_([JobStatus.PENDING, JobStatus.PROCESSING])
-            )
-        )
+        db.scalar(select(func.count(AutomationJob.id)).where(AutomationJob.status == JobStatus.PENDING))
+        or 0
+    )
+    processing = (
+        db.scalar(select(func.count(AutomationJob.id)).where(AutomationJob.status == JobStatus.PROCESSING))
         or 0
     )
     failed = (
         db.scalar(select(func.count(AutomationJob.id)).where(AutomationJob.status == JobStatus.FAILED))
+        or 0
+    )
+    cancelled = (
+        db.scalar(select(func.count(AutomationJob.id)).where(AutomationJob.status == JobStatus.CANCELLED))
         or 0
     )
     waiting = (
@@ -132,7 +141,9 @@ def dashboard_overview(db: Session = Depends(get_db)) -> DashboardOverviewRespon
         total_searches=total_searches,
         completed_searches=completed,
         pending_searches=pending,
+        processing_searches=processing,
         failed_searches=failed,
+        cancelled_searches=cancelled,
         waiting_verification_searches=waiting,
         total_projects=total_projects,
         total_promoters=total_promoters,
@@ -162,11 +173,14 @@ async def create_search_job(
         agent_name=payload.agent_name or payload.agent_registration_number,
         state=payload.state,
         district=payload.district,
+        location=payload.location,
         pincode=payload.pincode,
         project_type=payload.project_type,
+        project_status=payload.project_status,
         completion_date=payload.completion_date,
         max_pages=payload.max_pages,
         fetch_details=payload.fetch_details,
+        download_documents=payload.download_documents,
     )
     db.add(search_request)
     db.flush()
@@ -282,7 +296,71 @@ def get_verification_screenshot(job_id: str, db: Session = Depends(get_db)) -> F
     allowed_dir = settings.verification_dir.resolve()
     if allowed_dir not in path.parents or not path.is_file():
         raise HTTPException(status_code=404, detail="Verification screenshot file not found")
-    return FileResponse(path=str(path), media_type="image/png")
+    return FileResponse(
+        path=str(path),
+        media_type="image/png",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.post("/jobs/{job_id}/cancel", tags=["Automation"])
+def cancel_job(job_id: str, db: Session = Depends(get_db)) -> dict:
+    job = db.get(AutomationJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found")
+    if job.status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot cancel job in terminal state {job.status.value}",
+        )
+    set_job_status(db, job, JobStatus.CANCELLED, error_message="Cancelled by user")
+    add_job_log(db, job_id, "cancelled", "Cancellation requested by user", level="WARNING")
+    signal_sent = cancel_running_job(job_id)
+    return {"job_id": job_id, "status": JobStatus.CANCELLED.value, "signal_sent": signal_sent}
+
+
+@router.post(
+    "/jobs/{job_id}/retry",
+    response_model=SearchJobCreatedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    tags=["Automation"],
+)
+async def retry_job(job_id: str, db: Session = Depends(get_db)) -> SearchJobCreatedResponse:
+    old_job = db.get(AutomationJob, job_id)
+    if old_job is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found")
+    req = db.get(SearchRequest, old_job.search_request_id)
+    if req is None:
+        raise HTTPException(status_code=404, detail="Original search request not found")
+    if old_job.status in (JobStatus.PENDING, JobStatus.PROCESSING, JobStatus.WAITING_FOR_VERIFICATION):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot retry job while it is {old_job.status.value}",
+        )
+
+    new_job = AutomationJob(
+        search_request_id=req.id,
+        status=JobStatus.PENDING,
+        retry_count=old_job.retry_count + 1,
+    )
+    db.add(new_job)
+    db.commit()
+    db.refresh(new_job)
+    add_job_log(
+        db,
+        new_job.id,
+        "queued",
+        f"Retry #{new_job.retry_count} queued from job {old_job.id}",
+        metadata_json=req.query_params,
+    )
+    schedule_automation_job(new_job.id)
+    return SearchJobCreatedResponse(
+        job_id=new_job.id,
+        search_request_id=req.id,
+        status=new_job.status,
+        category=req.category,
+        message=f"Retry job #{new_job.retry_count} queued.",
+    )
 
 
 @router.get("/projects", response_model=PaginatedResponse, tags=["Projects"])
@@ -291,7 +369,10 @@ def list_projects(
     district: str | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
     promoter: str | None = Query(default=None),
-    sort_by: str = Query(default="updated_at", pattern="^(updated_at|name|registration_number|district)$"),
+    sort_by: str = Query(
+        default="updated_at",
+        pattern="^(updated_at|name|registration_number|district|registration_date|proposed_completion_date)$",
+    ),
     sort_dir: str = Query(default="desc", pattern="^(asc|desc)$"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -345,6 +426,7 @@ def get_project_detail(
         select(Project)
         .options(
             joinedload(Project.promoter),
+            selectinload(Project.agents),
             selectinload(Project.architects),
             selectinload(Project.engineers),
             selectinload(Project.building_configurations),
@@ -378,7 +460,9 @@ def get_project_detail(
         original_application_url=project.original_application_url,
         complaints_summary=project.complaints_summary,
         litigation_info=project.litigation_info,
+        qpr_summary=project.qpr_summary,
         promoter=promoter_dto,
+        agents=project.agents,
         architects=project.architects,
         engineers=project.engineers,
         building_configurations=project.building_configurations,
@@ -421,6 +505,23 @@ def list_promoters(
         for prom, cnt in rows
     ]
     return PaginatedResponse(items=items, total=total, page=page, page_size=page_size)
+
+
+@router.get("/promoters/{promoter_id}", response_model=PromoterDetailResponse, tags=["Promoters"])
+def get_promoter_detail(promoter_id: str, db: Session = Depends(get_db)) -> PromoterDetailResponse:
+    promoter = db.scalar(
+        select(Promoter)
+        .options(selectinload(Promoter.projects))
+        .where(Promoter.id == promoter_id)
+    )
+    if promoter is None:
+        raise HTTPException(status_code=404, detail=f"Promoter '{promoter_id}' not found")
+    base = PromoterSummary.model_validate(promoter).model_dump()
+    base["project_count"] = len(promoter.projects)
+    return PromoterDetailResponse(
+        **base,
+        projects=[_serialize_project_summary(p) for p in promoter.projects],
+    )
 
 
 @router.get("/agents", response_model=PaginatedResponse, tags=["Agents"])
@@ -488,13 +589,34 @@ def list_documents(
 
 @router.get("/documents/{document_id}", tags=["Documents"])
 def get_document_metadata(document_id: str, db: Session = Depends(get_db)) -> dict:
-    doc = db.get(ProjectDocument, document_id)
+    doc = db.scalar(
+        select(ProjectDocument)
+        .options(selectinload(ProjectDocument.download_history))
+        .where(ProjectDocument.id == document_id)
+    )
     if doc is None:
         raise HTTPException(status_code=404, detail=f"Document '{document_id}' not found")
     data = ProjectDocumentResponse.model_validate(doc).model_dump()
     data["file_available"] = bool(doc.local_path and Path(doc.local_path).is_file())
     data["file_url"] = f"/api/documents/{doc.id}/file" if data["file_available"] else None
+    data["download_history"] = [
+        DocumentDownloadHistoryResponse.model_validate(h).model_dump()
+        for h in doc.download_history
+    ]
     return data
+
+
+@router.get("/documents/{document_id}/history", tags=["Documents"])
+def get_document_history(document_id: str, db: Session = Depends(get_db)) -> list[DocumentDownloadHistoryResponse]:
+    doc = db.get(ProjectDocument, document_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail=f"Document '{document_id}' not found")
+    rows = db.scalars(
+        select(DocumentDownloadHistory)
+        .where(DocumentDownloadHistory.document_id == document_id)
+        .order_by(desc(DocumentDownloadHistory.attempted_at))
+    ).all()
+    return [DocumentDownloadHistoryResponse.model_validate(r) for r in rows]
 
 
 @router.get("/documents/{document_id}/file", tags=["Documents"])
@@ -513,4 +635,5 @@ def download_document_file(document_id: str, db: Session = Depends(get_db)) -> F
         path=str(target),
         media_type=doc.content_type or "application/octet-stream",
         filename=target.name,
+        headers={"X-Content-Type-Options": "nosniff"},
     )

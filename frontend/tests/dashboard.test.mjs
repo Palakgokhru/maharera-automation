@@ -32,6 +32,10 @@ test("API client covers required backend endpoints", () => {
     "/api/promoters",
     "/api/agents",
     "/api/documents",
+    "/cancel",
+    "/retry",
+    "/verify",
+    "/history",
   ]) {
     assert.ok(apiSrc.includes(endpoint), `API client missing endpoint ${endpoint}`);
   }

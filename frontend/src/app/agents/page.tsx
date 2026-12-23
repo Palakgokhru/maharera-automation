@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, UserCheck } from "lucide-react";
-import { api, formatDateTime, type AgentRecord } from "@/lib/api";
+import { api, formatDateTime, MAHARASHTRA_DISTRICTS, type AgentRecord } from "@/lib/api";
 
 export default function AgentsPage() {
   const [items, setItems] = useState<AgentRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [q, setQ] = useState("");
+  const [district, setDistrict] = useState("");
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -16,7 +17,7 @@ export default function AgentsPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.listAgents({ q, page, page_size: 20 });
+      const res = await api.listAgents({ q, district: district || undefined, page, page_size: 20 });
       setItems(res.items);
       setTotal(res.total);
     } catch (err) {
@@ -24,7 +25,7 @@ export default function AgentsPage() {
     } finally {
       setLoading(false);
     }
-  }, [q, page]);
+  }, [q, district, page]);
 
   useEffect(() => {
     load();
@@ -39,7 +40,7 @@ export default function AgentsPage() {
         </p>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2">
         <input
           value={q}
           onChange={(e) => {
@@ -47,8 +48,21 @@ export default function AgentsPage() {
             setPage(1);
           }}
           placeholder="Search agent name or certificate number..."
-          className="w-full max-w-md rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-600 focus:outline-none"
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-600 focus:outline-none"
         />
+        <select
+          value={district}
+          onChange={(e) => {
+            setDistrict(e.target.value);
+            setPage(1);
+          }}
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-600 focus:outline-none"
+        >
+          <option value="">All Districts</option>
+          {MAHARASHTRA_DISTRICTS.map((d) => (
+            <option key={d} value={d}>{d}</option>
+          ))}
+        </select>
       </div>
 
       {error && (
@@ -73,6 +87,7 @@ export default function AgentsPage() {
                   <th className="px-4 py-3">Certificate No.</th>
                   <th className="px-4 py-3">Agent Name</th>
                   <th className="px-4 py-3">District</th>
+                  <th className="px-4 py-3">Status / Validity</th>
                   <th className="px-4 py-3">Updated</th>
                   <th className="px-4 py-3">Portal Links</th>
                 </tr>
@@ -84,7 +99,11 @@ export default function AgentsPage() {
                       {a.registration_number}
                     </td>
                     <td className="px-4 py-3 font-medium text-slate-900">{a.name}</td>
-                    <td className="px-4 py-3 text-slate-600">{a.district || "—"}</td>
+                    <td className="px-4 py-3 text-slate-600">{a.district || "Not Available"}</td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      <div>{a.status || "Not Available"}</div>
+                      <div className="text-slate-400">{a.validity_date || ""}</div>
+                    </td>
                     <td className="px-4 py-3 text-xs text-slate-500">{formatDateTime(a.updated_at)}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3 text-xs">

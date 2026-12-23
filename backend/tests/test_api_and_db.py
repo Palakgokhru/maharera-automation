@@ -8,6 +8,7 @@ when available.
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
@@ -114,6 +115,15 @@ def test_project_upsert_and_duplicate_prevention(db_session, client):
     assert len(db_session.scalars(select(Project)).all()) == 1
     assert len(db_session.scalars(select(Promoter)).all()) == 1
 
+    # Promoter detail endpoint returns linked projects
+    prom_list = client.get("/api/promoters?q=Macrotech")
+    assert prom_list.status_code == 200
+    prom_id = prom_list.json()["items"][0]["id"]
+    prom_detail = client.get(f"/api/promoters/{prom_id}")
+    assert prom_detail.status_code == 200
+    assert len(prom_detail.json()["projects"]) == 1
+    assert prom_detail.json()["projects"][0]["registration_number"] == "P52100011522"
+
     detail = client.get("/api/projects/P52100011522")
     assert detail.status_code == 200
     body = detail.json()
@@ -121,6 +131,54 @@ def test_project_upsert_and_duplicate_prevention(db_session, client):
     assert body["promoter"]["name"] == "Macrotech Developers Limited"
     assert len(body["architects"]) == 1
     assert len(body["building_configurations"]) == 1
+
+
+def test_cancel_and_retry_job_lifecycle(client, db_session):
+    with patch("app.api.routes.schedule_automation_job") as mock_sched:
+        created = client.post("/api/search", json={"category": "PROJECT", "project_name": "RetryMe"}).json()
+        job_id = created["job_id"]
+
+        cancel_resp = client.post(f"/api/jobs/{job_id}/cancel")
+        assert cancel_resp.status_code == 200
+        assert cancel_resp.json()["status"] == "CANCELLED"
+
+        # Cancelling again is rejected with 409
+        assert client.post(f"/api/jobs/{job_id}/cancel").status_code == 409
+
+        retry_resp = client.post(f"/api/jobs/{job_id}/retry")
+        assert retry_resp.status_code == 202
+        retry_id = retry_resp.json()["job_id"]
+        assert retry_id != job_id
+        assert mock_sched.call_count == 2
+
+        retry_detail = client.get(f"/api/jobs/{retry_id}")
+        assert retry_detail.status_code == 200
+        assert retry_detail.json()["retry_count"] == 1
+
+
+def test_document_history_and_path_traversal_protection(client, db_session, tmp_path):
+    project = upsert_project(db_session, {"registration_number": "P52100000077", "name": "Sec Test"})
+    assert project is not None
+    # Create a restricted/skipped record via bad URL and verify history + file security
+    doc = ProjectDocument(
+        project_id=project.id,
+        project_registration_number=project.registration_number,
+        document_name="FakeTraversal",
+        document_category="Public Document",
+        source_url="https://example.gov.in/fake.pdf",
+        local_path=str(Path(__file__).resolve()),  # outside storage/documents
+        download_status=DownloadStatus.DOWNLOADED,
+    )
+    db_session.add(doc)
+    db_session.commit()
+    db_session.refresh(doc)
+
+    # Path traversal / out-of-root file must be rejected with 404
+    file_resp = client.get(f"/api/documents/{doc.id}/file")
+    assert file_resp.status_code == 404
+
+    hist_resp = client.get(f"/api/documents/{doc.id}/history")
+    assert hist_resp.status_code == 200
 
 
 def test_agent_upsert_deduplication_and_api(db_session, client):
@@ -159,7 +217,7 @@ def test_overview_metrics(client, db_session):
 
 
 @pytest.mark.asyncio
-async def test_document_downloader_deduplicates_and_blocks_restricted(db_session, tmp_path):
+async def test_document_downloader_deduplicates_and_blocks_restricted(db_session, client, tmp_path):
     project = upsert_project(db_session, {"registration_number": "P52100000099", "name": "Doc Test"})
     assert project is not None
 
@@ -219,3 +277,10 @@ async def test_document_downloader_deduplicates_and_blocks_restricted(db_session
             client=http_client,
         )
         assert d_captcha.download_status == DownloadStatus.RESTRICTED
+
+        # Confirm download history persisted in DB
+        hist = client.get(f"/api/documents/{d1.id}/history")
+        assert hist.status_code == 200
+        assert len(hist.json()) == 1
+        assert hist.json()[0]["status"] == "DOWNLOADED"
+        assert hist.json()[0]["http_status_code"] == 200

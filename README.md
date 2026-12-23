@@ -89,16 +89,24 @@ Open `http://localhost:3000`.
 | `GET` | `/api/overview` | Dashboard KPI counters & recent jobs |
 | `POST` | `/api/search` | Validate request, queue background Playwright job, return `job_id` (`202`) |
 | `GET` | `/api/jobs` | Paginated search job history |
-| `GET` | `/api/jobs/{job_id}` | Job status, metrics, verification state, execution logs |
+| `GET` | `/api/jobs/{job_id}` | Job status, duration, metrics, verification state, execution logs |
+| `POST` | `/api/jobs/{job_id}/cancel` | Cancel a pending, processing, or waiting verification job |
+| `POST` | `/api/jobs/{job_id}/retry` | Queue a retry job for a failed or cancelled search |
 | `POST` | `/api/jobs/{job_id}/verify` | Resume paused verification job (`submit`, `skip`, or `cancel`) |
 | `GET` | `/api/jobs/{job_id}/verification-screenshot` | Serve paused CAPTCHA screenshot safely |
-| `GET` | `/api/projects` | Filterable, sortable, paginated project records |
-| `GET` | `/api/projects/{registration_number}` | Full project detail with related entities |
+| `GET` | `/api/projects` | Filterable (search, district, promoter, status), sortable, paginated project records |
+| `GET` | `/api/projects/{registration_number}` | Full project detail including promoter, agents, architects, engineers, buildings, approvals, QPR, documents |
 | `GET` | `/api/promoters` | Stored promoters with linked project counts |
-| `GET` | `/api/agents` | Stored real estate agent records |
+| `GET` | `/api/promoters/{promoter_id}` | Promoter detail with associated project list |
+| `GET` | `/api/agents` | Stored real estate agent records (filterable by name/cert and district) |
 | `GET` | `/api/documents` | Tracked document metadata & download statuses |
-| `GET` | `/api/documents/{document_id}` | Document metadata + file URL |
-| `GET` | `/api/documents/{document_id}/file` | Download stored local file |
+| `GET` | `/api/documents/{document_id}` | Document metadata, download history, and file URL |
+| `GET` | `/api/documents/{document_id}/history` | Chronological PostgreSQL download attempt history |
+| `GET` | `/api/documents/{document_id}/file` | Download stored local file (path-traversal protected, `nosniff`) |
+
+- **docs/portal-inspection.md** — Verified live MahaRERA DOM & CAPTCHA findings
+- **docs/deployment.md** — Hosting guide, Dockerfiles & free-tier limitations
+- **docs/demo-checklist.md** — Step-by-step recording checklist for final demo video
 
 ## Testing
 

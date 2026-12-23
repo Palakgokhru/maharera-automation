@@ -29,6 +29,7 @@ export default function SearchPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [jobDetail, setJobDetail] = useState<JobDetail | null>(null);
   const [captchaText, setCaptchaText] = useState("");
@@ -50,7 +51,7 @@ export default function SearchPage() {
       const detail = await api.getJob(activeJobId).catch(() => null);
       if (detail && !cancelled) {
         setJobDetail(detail);
-        if (detail.status === "COMPLETED" || detail.status === "FAILED") {
+        if (detail.status === "COMPLETED" || detail.status === "FAILED" || detail.status === "CANCELLED") {
           clearInterval(interval);
         }
       }
@@ -64,6 +65,7 @@ export default function SearchPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setNotice(null);
     if (pincode && !/^\d{5,6}$/.test(pincode.trim())) {
       setError("Pincode must be a 5 or 6 digit number.");
       return;
@@ -92,10 +94,39 @@ export default function SearchPage() {
       setActiveJobId(res.job_id);
       setJobDetail(null);
       setCaptchaText("");
+      setNotice(`Job ${res.job_id.slice(0, 8)} queued successfully.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to submit search job");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleCancelJob() {
+    if (!activeJobId) return;
+    setVerifying(true);
+    try {
+      await api.cancelJob(activeJobId);
+      setJobDetail(await api.getJob(activeJobId));
+      setNotice("Job cancellation requested.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to cancel job");
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  async function handleRetryJob() {
+    if (!activeJobId) return;
+    setVerifying(true);
+    try {
+      const res = await api.retryJob(activeJobId);
+      setActiveJobId(res.job_id);
+      setNotice(`Retry job ${res.job_id.slice(0, 8)} queued.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to retry job");
+    } finally {
+      setVerifying(false);
     }
   }
 
@@ -324,6 +355,13 @@ export default function SearchPage() {
             </div>
           )}
 
+          {notice && (
+            <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              {notice}
+            </div>
+          )}
+
           {error && (
             <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-700">
               <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -430,6 +468,29 @@ export default function SearchPage() {
                     {jobDetail.error_message}
                   </div>
                 )}
+
+                <div className="flex flex-wrap gap-2">
+                  {["PENDING", "PROCESSING", "WAITING_FOR_VERIFICATION"].includes(jobDetail.status) && (
+                    <button
+                      type="button"
+                      disabled={verifying}
+                      onClick={handleCancelJob}
+                      className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                    >
+                      Cancel Job
+                    </button>
+                  )}
+                  {["FAILED", "CANCELLED"].includes(jobDetail.status) && (
+                    <button
+                      type="button"
+                      disabled={verifying}
+                      onClick={handleRetryJob}
+                      className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-800 hover:bg-brand-100 disabled:opacity-50"
+                    >
+                      Retry Job
+                    </button>
+                  )}
+                </div>
 
                 <div>
                   <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">

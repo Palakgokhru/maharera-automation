@@ -4,7 +4,8 @@ export type JobStatus =
   | "PROCESSING"
   | "COMPLETED"
   | "FAILED"
-  | "WAITING_FOR_VERIFICATION";
+  | "WAITING_FOR_VERIFICATION"
+  | "CANCELLED";
 export type DownloadStatus =
   | "PENDING"
   | "DOWNLOADED"
@@ -78,6 +79,8 @@ export interface JobSummary {
   records_extracted: number;
   documents_downloaded: number;
   error_message?: string | null;
+  retry_count?: number;
+  duration_seconds?: number | null;
   verification_reason?: string | null;
   verification_target_url?: string | null;
   verification_screenshot_path?: string | null;
@@ -151,6 +154,20 @@ export interface ProjectDocument {
   created_at: string;
 }
 
+export interface DocumentDownloadHistoryItem {
+  id: string;
+  document_id: string;
+  status: DownloadStatus;
+  http_status_code?: number | null;
+  file_size_bytes?: number | null;
+  error_message?: string | null;
+  attempted_at: string;
+}
+
+export interface PromoterDetail extends PromoterSummary {
+  projects: ProjectSummary[];
+}
+
 export interface ProjectDetail extends ProjectSummary {
   address?: string | null;
   latitude?: number | null;
@@ -161,7 +178,10 @@ export interface ProjectDetail extends ProjectSummary {
   original_application_url?: string | null;
   complaints_summary?: string | null;
   litigation_info?: string | null;
+  qpr_summary?: Array<Record<string, string>> | null;
+  last_extracted_at?: string | null;
   promoter?: PromoterSummary | null;
+  agents: AgentRecord[];
   architects: Array<{ id: string; name: string; coa_number?: string | null; address?: string | null }>;
   engineers: Array<{ id: string; name: string; engineer_type: string; license_number?: string | null; address?: string | null }>;
   building_configurations: Array<{
@@ -214,7 +234,9 @@ export interface DashboardOverview {
   total_searches: number;
   completed_searches: number;
   pending_searches: number;
+  processing_searches: number;
   failed_searches: number;
+  cancelled_searches: number;
   waiting_verification_searches: number;
   total_projects: number;
   total_promoters: number;
@@ -229,6 +251,7 @@ export interface HealthStatus {
   database_error?: string | null;
   playwright_available: boolean;
   environment: string;
+  max_result_pages?: number;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -274,6 +297,15 @@ export const api = {
       `/api/jobs/${encodeURIComponent(jobId)}/verify`,
       { method: "POST", body: JSON.stringify(body) }
     ),
+  cancelJob: (jobId: string) =>
+    request<{ job_id: string; status: string; signal_sent: boolean }>(
+      `/api/jobs/${encodeURIComponent(jobId)}/cancel`,
+      { method: "POST" }
+    ),
+  retryJob: (jobId: string) =>
+    request<SearchJobCreated>(`/api/jobs/${encodeURIComponent(jobId)}/retry`, {
+      method: "POST",
+    }),
   verificationScreenshotUrl: (jobId: string) =>
     `${API_BASE_URL}/api/jobs/${encodeURIComponent(jobId)}/verification-screenshot?t=${Date.now()}`,
   listProjects: (params?: {
@@ -301,6 +333,12 @@ export const api = {
     if (params?.page_size) qs.set("page_size", String(params.page_size));
     return request<Paginated<PromoterSummary>>(`/api/promoters?${qs.toString()}`);
   },
+  getPromoter: (promoterId: string) =>
+    request<PromoterDetail>(`/api/promoters/${encodeURIComponent(promoterId)}`),
+  getDocumentHistory: (docId: string) =>
+    request<DocumentDownloadHistoryItem[]>(
+      `/api/documents/${encodeURIComponent(docId)}/history`
+    ),
   listAgents: (params?: { q?: string; district?: string; page?: number; page_size?: number }) => {
     const qs = new URLSearchParams();
     if (params?.q) qs.set("q", params.q);

@@ -75,10 +75,12 @@ async def extract_project_details_from_page(page: Page, base_url: str) -> dict[s
     mapped: dict[str, Any] = {
         "details_extracted": True,
         "raw_detail_data": {"fields": raw_pairs},
+        "agents": [],
         "architects": [],
         "engineers": [],
         "buildings": [],
         "approvals": [],
+        "qpr_summary": [],
         "documents": [],
     }
 
@@ -195,6 +197,32 @@ async def extract_project_details_from_page(page: Page, base_url: str) -> dict[s
                             "raw_data": record,
                         }
                     )
+        elif "agent" in hdr_text:
+            for row in table["rows"]:
+                record = dict(zip(headers, row))
+                name = clean_text(
+                    record.get("agent name") or record.get("name") or (row[0] if row else None)
+                )
+                reg_no = clean_text(
+                    record.get("registration number")
+                    or record.get("maharera registration number")
+                    or record.get("certificate no")
+                    or record.get("certificate no.")
+                )
+                if name and reg_no:
+                    mapped["agents"].append(
+                        {
+                            "name": name,
+                            "registration_number": reg_no,
+                            "address": clean_text(record.get("address")),
+                            "status": clean_text(record.get("status")),
+                        }
+                    )
+        elif "quarter" in hdr_text or "qpr" in hdr_text or "progress" in hdr_text:
+            for row in table["rows"]:
+                record = dict(zip(headers, row))
+                if any(v for v in record.values()):
+                    mapped["qpr_summary"].append(record)
 
     # Extract publicly accessible document links (PDF/DOC/XLS/images)
     links: list[dict[str, str]] = await page.evaluate(
@@ -207,7 +235,21 @@ async def extract_project_details_from_page(page: Page, base_url: str) -> dict[s
     )
 
     doc_extensions = (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".jpg", ".jpeg", ".png")
-    doc_keywords = ("certificate", "commencement", "sanction", "plan", "title", "agreement", "form", "document", "download")
+    doc_keywords = (
+        "certificate",
+        "commencement",
+        "sanction",
+        "plan",
+        "title",
+        "agreement",
+        "declaration",
+        "permission",
+        "quarter",
+        "qpr",
+        "form",
+        "document",
+        "download",
+    )
     seen_urls: set[str] = set()
     for link in links:
         raw_href = (link.get("href") or "").strip()
@@ -223,9 +265,7 @@ async def extract_project_details_from_page(page: Page, base_url: str) -> dict[s
             any(k in lower_label for k in doc_keywords) and "view details" not in lower_label
         ):
             seen_urls.add(full_url)
-            category = "Certificate" if "certificate" in lower_label else (
-                "Approval" if any(w in lower_label for w in ("sanction", "commencement", "approval")) else "Public Document"
-            )
+            category = classify_document_category(lower_label, lower_url)
             mapped["documents"].append(
                 {
                     "document_name": label,
@@ -235,6 +275,23 @@ async def extract_project_details_from_page(page: Page, base_url: str) -> dict[s
             )
 
     return mapped
+
+
+def classify_document_category(lower_label: str, lower_url: str) -> str:
+    combined = f"{lower_label} {lower_url}"
+    if "extension" in combined and "certificate" in combined:
+        return "Extension Certificate"
+    if "certificate" in combined:
+        return "Registration Certificate"
+    if "plan" in combined or "layout" in combined:
+        return "Approved Plan"
+    if "declaration" in combined or "affidavit" in combined:
+        return "Promoter Declaration"
+    if "quarter" in combined or "qpr" in combined:
+        return "Quarterly Progress Report"
+    if any(w in combined for w in ("permission", "commencement", "sanction", "approval", "noc")):
+        return "Permission / Approval"
+    return "Public Document"
 
 
 def _safe_int(val: str | None) -> int | None:

@@ -15,6 +15,7 @@ from app.models import (
     AutomationJob,
     AutomationLog,
     BuildingConfiguration,
+    DocumentDownloadHistory,
     DownloadStatus,
     Engineer,
     JobStatus,
@@ -70,8 +71,13 @@ def set_job_status(
     now = datetime.now(timezone.utc)
     if status == JobStatus.PROCESSING and job.started_at is None:
         job.started_at = now
-    if status in (JobStatus.COMPLETED, JobStatus.FAILED):
+    if status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
         job.completed_at = now
+        if job.started_at is not None:
+            started = job.started_at
+            if started.tzinfo is None:
+                started = started.replace(tzinfo=timezone.utc)
+            job.duration_seconds = round(max(0.0, (now - started).total_seconds()), 2)
     if error_message is not None:
         job.error_message = error_message
     if verification_reason is not None:
@@ -199,8 +205,11 @@ def upsert_project(
         if data.get(coord) is not None:
             setattr(project, coord, float(data[coord]))
 
+    if data.get("qpr_summary"):
+        project.qpr_summary = data["qpr_summary"]
     if data.get("details_extracted"):
         project.details_extracted = True
+    project.last_extracted_at = datetime.now(timezone.utc)
     if promoter_obj is not None:
         project.promoter_id = promoter_obj.id
     if job_id is not None:
@@ -220,12 +229,65 @@ def upsert_project(
         _upsert_building(db, project.id, bldg)
     for appr in data.get("approvals") or []:
         _upsert_approval(db, project.id, appr)
+    for agent_data in data.get("agents") or []:
+        _link_project_agent(db, project, agent_data, job_id=job_id)
     for doc in data.get("documents") or []:
         upsert_document_metadata(db, project, doc)
 
     db.commit()
     db.refresh(project)
     return project
+
+
+def _link_project_agent(
+    db: Session,
+    project: Project,
+    data: dict[str, Any],
+    *,
+    job_id: str | None = None,
+) -> None:
+    reg_no = _clean_str(data.get("registration_number"))
+    name = _clean_str(data.get("name"))
+    if not reg_no or not name:
+        return
+    reg_no = re.sub(r"^[#\s]+", "", reg_no).upper()
+    agent = db.scalar(select(Agent).where(Agent.registration_number == reg_no))
+    if agent is None:
+        agent = Agent(registration_number=reg_no, name=name)
+        db.add(agent)
+    else:
+        agent.name = name
+    for field in ("state", "district", "pincode", "address", "status", "validity_date", "detail_url"):
+        val = _clean_str(data.get(field))
+        if val is not None:
+            setattr(agent, field, val)
+    agent.last_extracted_at = datetime.now(timezone.utc)
+    if job_id is not None:
+        agent.last_job_id = job_id
+    db.flush()
+    if agent not in project.agents:
+        project.agents.append(agent)
+
+
+def record_download_history(
+    db: Session,
+    document: ProjectDocument,
+    status: DownloadStatus,
+    *,
+    http_status_code: int | None = None,
+    file_size_bytes: int | None = None,
+    error_message: str | None = None,
+) -> DocumentDownloadHistory:
+    entry = DocumentDownloadHistory(
+        document_id=document.id,
+        status=status,
+        http_status_code=http_status_code,
+        file_size_bytes=file_size_bytes,
+        error_message=error_message,
+    )
+    db.add(entry)
+    db.flush()
+    return entry
 
 
 def _upsert_architect(db: Session, project_id: str, data: dict[str, Any]) -> None:
@@ -394,6 +456,7 @@ def upsert_agent(
         if val is not None:
             setattr(agent, field, val)
 
+    agent.last_extracted_at = datetime.now(timezone.utc)
     if job_id is not None:
         agent.last_job_id = job_id
     if data.get("raw_data"):

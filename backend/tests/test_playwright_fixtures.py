@@ -46,7 +46,17 @@ async def test_playwright_captcha_detection_and_detail_extraction_on_fixtures(tm
           <thead><tr><th>Architect Name</th><th>COA</th></tr></thead>
           <tbody><tr><td>Design Desk</td><td>CA/2018/555</td></tr></tbody>
         </table>
+        <table>
+          <thead><tr><th>Agent Name</th><th>Registration Number</th><th>Status</th></tr></thead>
+          <tbody><tr><td>Prime Brokers</td><td>A52100009999</td><td>Active</td></tr></tbody>
+        </table>
+        <table>
+          <thead><tr><th>Quarter</th><th>Progress</th></tr></thead>
+          <tbody><tr><td>Q4 2026</td><td>65% complete</td></tr></tbody>
+        </table>
         <a href="docs/commencement_certificate.pdf">Commencement Certificate</a>
+        <a href="docs/approved_layout_plan.pdf">Approved Layout Plan</a>
+        <a href="docs/promoter_declaration.pdf">Promoter Declaration Form B</a>
         </body></html>""",
         encoding="utf-8",
     )
@@ -71,8 +81,14 @@ async def test_playwright_captcha_detection_and_detail_extraction_on_fixtures(tm
         assert len(details["buildings"]) == 1
         assert details["buildings"][0]["number_of_floors"] == 18
         assert len(details["architects"]) == 1
-        assert len(details["documents"]) == 1
-        assert details["documents"][0]["document_category"] == "Certificate"
+        assert len(details["agents"]) == 1
+        assert details["agents"][0]["registration_number"] == "A52100009999"
+        assert len(details["qpr_summary"]) == 1
+        assert len(details["documents"]) == 3
+        cats = {d["document_category"] for d in details["documents"]}
+        assert "Registration Certificate" in cats
+        assert "Approved Plan" in cats
+        assert "Promoter Declaration" in cats
         await browser.close()
 
 

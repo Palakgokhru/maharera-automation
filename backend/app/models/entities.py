@@ -9,6 +9,7 @@ from typing import Optional
 
 from sqlalchemy import (
     Boolean,
+    Column,
     DateTime,
     Enum,
     Float,
@@ -16,12 +17,21 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Table,
     Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, JSONType, TimestampMixin, utcnow
+
+
+project_agents = Table(
+    "project_agents",
+    Base.metadata,
+    Column("project_id", ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True),
+    Column("agent_id", ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True),
+)
 
 
 class SearchCategory(str, enum.Enum):
@@ -36,6 +46,7 @@ class JobStatus(str, enum.Enum):
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
     WAITING_FOR_VERIFICATION = "WAITING_FOR_VERIFICATION"
+    CANCELLED = "CANCELLED"
 
 
 class DownloadStatus(str, enum.Enum):
@@ -62,11 +73,14 @@ class SearchRequest(Base, TimestampMixin):
     agent_name: Mapped[Optional[str]] = mapped_column(String(255), index=True)
     state: Mapped[Optional[str]] = mapped_column(String(100), default="MAHARASHTRA")
     district: Mapped[Optional[str]] = mapped_column(String(120), index=True)
+    location: Mapped[Optional[str]] = mapped_column(String(255))
     pincode: Mapped[Optional[str]] = mapped_column(String(20))
     project_type: Mapped[Optional[str]] = mapped_column(String(60))
+    project_status: Mapped[Optional[str]] = mapped_column(String(60))
     completion_date: Mapped[Optional[str]] = mapped_column(String(60))
     max_pages: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     fetch_details: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    download_documents: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     jobs: Mapped[list["AutomationJob"]] = relationship(
         back_populates="search_request", cascade="all, delete-orphan"
@@ -93,6 +107,8 @@ class AutomationJob(Base, TimestampMixin):
     records_extracted: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     documents_downloaded: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     error_message: Mapped[Optional[str]] = mapped_column(Text)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    duration_seconds: Mapped[Optional[float]] = mapped_column(Float)
     verification_reason: Mapped[Optional[str]] = mapped_column(Text)
     verification_target_url: Mapped[Optional[str]] = mapped_column(String(500))
     verification_screenshot_path: Mapped[Optional[str]] = mapped_column(String(500))
@@ -168,7 +184,9 @@ class Project(Base, TimestampMixin):
 
     complaints_summary: Mapped[Optional[str]] = mapped_column(Text)
     litigation_info: Mapped[Optional[str]] = mapped_column(Text)
+    qpr_summary: Mapped[Optional[list]] = mapped_column(JSONType)
     details_extracted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    last_extracted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     promoter_id: Mapped[Optional[str]] = mapped_column(
         ForeignKey("promoters.id", ondelete="SET NULL"), index=True
@@ -181,6 +199,9 @@ class Project(Base, TimestampMixin):
     raw_detail_data: Mapped[Optional[dict]] = mapped_column(JSONType)
 
     promoter: Mapped[Optional["Promoter"]] = relationship(back_populates="projects")
+    agents: Mapped[list["Agent"]] = relationship(
+        secondary=project_agents, back_populates="projects"
+    )
     architects: Mapped[list["Architect"]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
@@ -221,7 +242,12 @@ class Agent(Base, TimestampMixin):
     last_job_id: Mapped[Optional[str]] = mapped_column(
         ForeignKey("automation_jobs.id", ondelete="SET NULL"), index=True
     )
+    last_extracted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     raw_data: Mapped[Optional[dict]] = mapped_column(JSONType)
+
+    projects: Mapped[list["Project"]] = relationship(
+        secondary=project_agents, back_populates="agents"
+    )
 
 
 class Architect(Base, TimestampMixin):
@@ -351,6 +377,33 @@ class ProjectDocument(Base, TimestampMixin):
     downloaded_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     project: Mapped["Project"] = relationship(back_populates="documents")
+    download_history: Mapped[list["DocumentDownloadHistory"]] = relationship(
+        back_populates="document",
+        cascade="all, delete-orphan",
+        order_by="DocumentDownloadHistory.attempted_at.desc()",
+    )
+
+
+class DocumentDownloadHistory(Base):
+    __tablename__ = "document_download_history"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("project_documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    status: Mapped[DownloadStatus] = mapped_column(
+        Enum(DownloadStatus, name="download_status"), nullable=False
+    )
+    http_status_code: Mapped[Optional[int]] = mapped_column(Integer)
+    file_size_bytes: Mapped[Optional[int]] = mapped_column(Integer)
+    error_message: Mapped[Optional[str]] = mapped_column(Text)
+    attempted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False, index=True
+    )
+
+    document: Mapped["ProjectDocument"] = relationship(back_populates="download_history")
 
 
 class AutomationLog(Base):

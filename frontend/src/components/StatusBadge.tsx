@@ -12,6 +12,7 @@ const STYLES: Record<string, string> = {
   SKIPPED: "bg-slate-100 text-slate-600 ring-slate-200",
   RESTRICTED: "bg-amber-50 text-amber-800 ring-amber-200",
   FAILED: "bg-rose-50 text-rose-700 ring-rose-200",
+  CANCELLED: "bg-slate-100 text-slate-600 ring-slate-300",
   Revoked: "bg-rose-50 text-rose-700 ring-rose-200",
 };
 

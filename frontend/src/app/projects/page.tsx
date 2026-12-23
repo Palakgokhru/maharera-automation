@@ -12,6 +12,7 @@ export default function ProjectsPage() {
   const [page, setPage] = useState(1);
   const [q, setQ] = useState("");
   const [district, setDistrict] = useState("");
+  const [promoter, setPromoter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [sortBy, setSortBy] = useState("updated_at");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -27,6 +28,7 @@ export default function ProjectsPage() {
       const res = await api.listProjects({
         q,
         district,
+        promoter,
         status: statusFilter,
         sort_by: sortBy,
         sort_dir: sortDir,
@@ -40,7 +42,7 @@ export default function ProjectsPage() {
     } finally {
       setLoading(false);
     }
-  }, [q, district, statusFilter, sortBy, sortDir, page]);
+  }, [q, district, promoter, statusFilter, sortBy, sortDir, page]);
 
   useEffect(() => {
     load();
@@ -75,7 +77,7 @@ export default function ProjectsPage() {
         </Link>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
         <input
           value={q}
           onChange={(e) => {
@@ -83,6 +85,15 @@ export default function ProjectsPage() {
             setPage(1);
           }}
           placeholder="Search name, reg. no., location..."
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-600 focus:outline-none"
+        />
+        <input
+          value={promoter}
+          onChange={(e) => {
+            setPromoter(e.target.value);
+            setPage(1);
+          }}
+          placeholder="Filter by promoter..."
           className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-600 focus:outline-none"
         />
         <select

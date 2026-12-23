@@ -4,6 +4,7 @@ from app.models.entities import (
     AutomationJob,
     AutomationLog,
     BuildingConfiguration,
+    DocumentDownloadHistory,
     DownloadStatus,
     Engineer,
     JobStatus,
@@ -13,6 +14,7 @@ from app.models.entities import (
     Promoter,
     SearchCategory,
     SearchRequest,
+    project_agents,
 )
 
 __all__ = [
@@ -21,6 +23,7 @@ __all__ = [
     "AutomationJob",
     "AutomationLog",
     "BuildingConfiguration",
+    "DocumentDownloadHistory",
     "DownloadStatus",
     "Engineer",
     "JobStatus",
@@ -30,4 +33,5 @@ __all__ = [
     "Promoter",
     "SearchCategory",
     "SearchRequest",
+    "project_agents",
 ]
