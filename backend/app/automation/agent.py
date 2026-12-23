@@ -279,7 +279,7 @@ class MahaRERAAutomationAgent:
                 break
             if total_pages and (curr_page or page_num) >= total_pages:
                 break
-            if not await self._go_to_next_page(page):
+            if not await self._go_to_next_page(page, current_page=curr_page or page_num):
                 break
 
     async def _extract_card_pages(
@@ -324,7 +324,7 @@ class MahaRERAAutomationAgent:
                 break
             if total_pages and (curr_page or page_num) >= total_pages:
                 break
-            if not await self._go_to_next_page(page):
+            if not await self._go_to_next_page(page, current_page=curr_page or page_num):
                 break
 
     async def _collect_result_cards(self, page: Page) -> list[dict[str, Any]]:
@@ -402,21 +402,35 @@ class MahaRERAAutomationAgent:
         await page.locator(fallback_input_selector).press("Enter")
         await page.wait_for_load_state("domcontentloaded", timeout=60000)
 
-    async def _go_to_next_page(self, page: Page) -> bool:
-        next_candidates = [
-            page.locator('a[rel="next"]'),
-            page.get_by_role("link", name=re.compile(r"^(next|>|»)$", re.IGNORECASE)),
-            page.locator('li.next a, a.next, a[title*="Next" i]'),
+    async def _go_to_next_page(self, page: Page, current_page: int = 1) -> bool:
+        from urllib.parse import urljoin
+
+        next_page_num = current_page + 1
+        selectors = [
+            "a.next[href]",
+            'a[rel="next"][href]',
+            "li.next a[href]",
+            'a[title*="Next" i][href]',
+            f'a[href*="page={next_page_num}"]',
         ]
-        for loc in next_candidates:
-            if await loc.count() > 0 and await loc.first.is_visible():
+        for sel in selectors:
+            loc = page.locator(sel)
+            if await loc.count() > 0:
                 href = await loc.first.get_attribute("href")
                 if not href or href.strip() in ("", "#"):
                     continue
-                previous_url = page.url
-                async with page.expect_navigation(wait_until="domcontentloaded", timeout=60000):
-                    await loc.first.click()
-                return page.url != previous_url or True
+                next_url = urljoin(page.url, href.strip())
+                if next_url == page.url:
+                    continue
+                await page.goto(next_url, wait_until="domcontentloaded", timeout=60000)
+                return True
+
+        link_loc = page.get_by_role("link", name=re.compile(r"^(next|>|»)$", re.IGNORECASE))
+        if await link_loc.count() > 0 and await link_loc.first.is_visible():
+            previous_url = page.url
+            async with page.expect_navigation(wait_until="domcontentloaded", timeout=60000):
+                await link_loc.first.click()
+            return page.url != previous_url
         return False
 
     async def _fetch_project_details_with_verification(
