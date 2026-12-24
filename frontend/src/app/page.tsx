@@ -25,10 +25,20 @@ export default function OverviewPage() {
 
   const load = useCallback(async () => {
     try {
-      setError(null);
-      const [ov, hl] = await Promise.all([api.overview(), api.health()]);
-      setData(ov);
-      setHealth(hl);
+      const [ovRes, hlRes] = await Promise.allSettled([api.overview(), api.health()]);
+      if (hlRes.status === "fulfilled") {
+        setHealth(hlRes.value);
+      }
+      if (ovRes.status === "fulfilled") {
+        setData(ovRes.value);
+        setError(null);
+      } else {
+        setError(
+          ovRes.reason instanceof Error
+            ? ovRes.reason.message
+            : "Failed to load dashboard overview (is PostgreSQL running?)"
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load dashboard overview");
     } finally {
